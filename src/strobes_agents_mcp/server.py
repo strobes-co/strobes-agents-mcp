@@ -1074,7 +1074,8 @@ async def read_table(
     workspace_id: WorkspaceId = None,
     filters: Annotated[Optional[dict[str, Any]], Field(description=(
         "Row filters on column values, e.g. {\"status\": \"failed\"}, "
-        "{\"severity__in\": [\"high\", \"critical\"]}, {\"title__contains\": \"xss\"}."))] = None,
+        "{\"severity__in\": [\"high\", \"critical\"]}, {\"title__icontains\": \"xss\"} "
+        "(text match, any case)."))] = None,
     columns: Annotated[Optional[list[str]], Field(description=(
         "Only return these columns (default: all)."))] = None,
     limit: Annotated[int, Field(ge=1, le=1000)] = 50,
