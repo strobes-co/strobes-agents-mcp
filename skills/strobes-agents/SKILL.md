@@ -35,11 +35,14 @@ switches between signed-in organizations.
 1. `list_agents(search=...)` → agent id. Reuse a workspace (`list_workspaces(status="active")`)
    or `create_workspace(name)`. Upload context first if useful: `upload_file(path="docs/scope.md", content=...)`.
 2. `create_task(instructions, agent, workspace_id)` — write instructions like a brief to a
-   pentester: target(s), scope boundaries, credentials to use, what to deliver.
+   pentester: target(s), scope boundaries, credentials to use, what to deliver. To pick a
+   model, `list_models` and pass `input_data={"llm_model": <id>}`.
 3. `wait_for_task(task_id)` — blocks with progress up to `timeout_seconds`; call again
    while `status` is still running. The response carries the agent's `result`.
 4. Evidence: `list_findings` (filter `severity=["critical","high"]`), `list_files` →
-   `read_file`, `get_download_url` for big/binary files or a zip.
+   `read_file`, `get_download_url` for big/binary files or a zip. Structured data (e.g. a
+   workflow's `test_cases` matrix with per-row status / finding_id): `list_tables` →
+   `read_table(table="test_cases", filters={"status": "failed"})`.
 5. `cancel_task` to stop, `retry_task` to re-run a failed one.
 
 **Run a workflow**

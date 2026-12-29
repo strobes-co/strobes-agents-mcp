@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import time
+import uuid
 from collections import OrderedDict
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
@@ -44,7 +45,8 @@ Model: a **workspace** holds **tasks** (one unit of agent work each). To get an
 agent to do something, `create_task` with plain-language instructions and an agent
 id from `list_agents`; tasks run asynchronously in Strobes' cloud — use
 `wait_for_task` (or `get_task`) to follow progress and read the result. Outputs
-land in the workspace: `list_findings`, `list_assets`, `list_files`/`read_file`.
+land in the workspace: `list_findings`, `list_assets`, `list_tables`/`read_table`
+(structured data such as a workflow's test_cases matrix), `list_files`/`read_file`.
 For a multi-phase pipeline, `list_workflow_templates` then `start_workflow`; follow it
 live with `wait_for_workflow` (returns on phase changes and when a person is needed).
 To write one: `workflow_authoring_catalog`, `export_workflow_template`, then
@@ -446,6 +448,19 @@ async def list_agents(
     return {"agents": rows, "count": len(rows)}
 
 
+@tool(RO, "List LLM models")
+async def list_models(ctx: Context) -> dict[str, Any]:
+    """LLM models this organization can run agents on, with their names. Pass a
+    model's `id` as `input_data={"llm_model": <id>}` to `create_task`."""
+    api = SESSION.api(ctx)
+    m = (await api.graphql(Q.LLM_MODELS, {"org": api.profile.org_id},
+                           op="availableLlmModels"))["availableLlmModels"] or []
+    rows = [render.compact({"id": x.get("id"), "name": x.get("name"),
+                            "router": x.get("isRouter") or None,
+                            "custom": x.get("isCustom") or None}) for x in m]
+    return {"models": rows, "count": len(rows)}
+
+
 def lower_or(v: Any) -> Any:
     return v.lower() if isinstance(v, str) else v
 
@@ -625,8 +640,8 @@ async def create_task(
         "Block up to this long for the task to finish and return its result. 0 = "
         "return immediately (then use wait_for_task)."))] = 0,
     input_data: Annotated[Optional[dict[str, Any]], Field(description=(
-        "Advanced: structured task input, e.g. {\"llm_model\": <model id>} to override "
-        "the workspace's default model."))] = None,
+        "Advanced: structured task input, e.g. {\"llm_model\": <id from list_models>} "
+        "to override the workspace's default model."))] = None,
 ) -> dict[str, Any]:
     """Spin up an agent: create and queue a task in an active workspace.
 
@@ -1004,6 +1019,98 @@ async def get_credit_usage(
     if isinstance(data.get("by_workspace"), list):
         data["by_workspace"] = data["by_workspace"][:25]
     return data
+
+
+@tool(RO, "List workspace tables")
+async def list_tables(
+    ctx: Context,
+    workspace_id: WorkspaceId = None,
+    include_system: Annotated[bool, Field(description=(
+        "Also list system-managed tables (names starting with '_')."))] = False,
+) -> dict[str, Any]:
+    """Shared tables in a workspace: the structured data agents and workflows keep,
+    e.g. a test_cases matrix with per-row status / executed_at / finding_id.
+    Read rows with `read_table`."""
+    api = SESSION.api(ctx)
+    t = (await api.graphql(Q.TABLES, {"ws": _ws(ctx, workspace_id)},
+                           op="workspaceTables"))["workspaceTables"] or []
+    if not include_system:
+        t = [x for x in t if not (x.get("name") or "").startswith("_")]
+    rows = [render.compact({"id": x.get("id"), "name": x.get("name"),
+                            "description": render.truncate(x.get("description") or "", 200),
+                            "columns": list((x.get("columns") or {}).keys()),
+                            "rows": x.get("rowCount"), "updated": x.get("updatedAt")})
+            for x in t]
+    return {"tables": rows, "count": len(rows)}
+
+
+async def _table_id(api: StrobesAPI, ws: str, table: str) -> str:
+    try:
+        uuid.UUID(table)
+        return table
+    except ValueError:
+        pass
+    t = (await api.graphql(Q.TABLES, {"ws": ws}, op="workspaceTables"))["workspaceTables"] or []
+    hit = [x for x in t if (x.get("name") or "").lower() == table.lower()]
+    if not hit:
+        names = ", ".join(sorted(x.get("name") or "?" for x in t)) or "none"
+        raise ToolError(f"No table named {table!r} in this workspace (tables: {names}).")
+    return hit[0]["id"]
+
+
+def _cell(v: Any, chars: int) -> Any:
+    if isinstance(v, str):
+        return render.truncate(v, chars)
+    if isinstance(v, (dict, list)):
+        text = json.dumps(v, default=str)
+        return v if len(text) <= chars else render.truncate(text, chars)
+    return v
+
+
+@tool(RO, "Read a workspace table")
+async def read_table(
+    ctx: Context,
+    table: Annotated[str, Field(description="Table id or name from list_tables, e.g. 'test_cases'.")],
+    workspace_id: WorkspaceId = None,
+    filters: Annotated[Optional[dict[str, Any]], Field(description=(
+        "Row filters on column values, e.g. {\"status\": \"failed\"}, "
+        "{\"severity__in\": [\"high\", \"critical\"]}, {\"title__contains\": \"xss\"}."))] = None,
+    columns: Annotated[Optional[list[str]], Field(description=(
+        "Only return these columns (default: all)."))] = None,
+    limit: Annotated[int, Field(ge=1, le=1000)] = 50,
+    offset: Annotated[int, Field(ge=0)] = 0,
+    max_cell_chars: Annotated[int, Field(ge=50, le=20000, description=(
+        "Truncate long cell values to this many characters."))] = 500,
+) -> dict[str, Any]:
+    """Rows of a workspace table, newest first, with its column schema. Empty cells
+    are left out of each row; page with `next_offset`."""
+    api = SESSION.api(ctx)
+    ws = _ws(ctx, workspace_id)
+    tid = await _table_id(api, ws, table)
+    d = (await api.graphql(Q.TABLE, {"ws": ws, "table": tid, "limit": limit,
+                                     "offset": offset, "filters": filters or None},
+                           op="workspaceTable"))["workspaceTable"]
+    if not d:
+        raise ToolError("Table not found.")
+    rows = []
+    for r in d.get("rows") or []:
+        data = r.get("data") or {}
+        if columns:
+            data = {c: data.get(c) for c in columns}
+        rows.append(render.compact({"row_id": r.get("id"),
+                                    **{k: _cell(v, max_cell_chars) for k, v in data.items()},
+                                    "updated": r.get("updatedAt")}))
+    total = d.get("rowCount") or 0
+    schema = (d.get("schema") or {}).get("columns") or {}
+    if columns:
+        schema = {c: schema.get(c) for c in columns}
+    out: dict[str, Any] = {"table": d.get("name"), "table_id": d.get("id"),
+                           "columns": schema,
+                           "rows": rows, "count": len(rows), "total": total,
+                           "offset": offset}
+    if offset + len(rows) < total:
+        out["next_offset"] = offset + len(rows)
+    return out
 
 
 # --------------------------------------------------------------------------

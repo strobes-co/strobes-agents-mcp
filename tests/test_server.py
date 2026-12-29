@@ -481,3 +481,60 @@ async def test_spec_file_roundtrip(signed_in, tmp_path, monkeypatch):
 async def test_delete_template_only_custom(signed_in):
     res, text = await call("delete_workflow_template", template_slug="web-app-pentest-fast")
     assert res.isError and "custom:" in text
+
+
+TABLE_ID = "44444444-4444-4444-4444-444444444444"
+TABLES = {"data": {"workspaceTables": [
+    {"id": TABLE_ID, "name": "test_cases", "description": "matrix", "rowCount": 3,
+     "columns": {"title": {"type": "text"}, "status": {"type": "text"},
+                 "finding_id": {"type": "text"}}, "updatedAt": "2026-12-01"}]}}
+
+
+@respx.mock
+async def test_list_tables(signed_in):
+    respx.post(GQL).mock(side_effect=gql_router({"workspaceTables": TABLES}))
+    _, out = await call("list_tables")
+    assert out["tables"][0] == {"id": TABLE_ID, "name": "test_cases", "description": "matrix",
+                                "columns": ["title", "status", "finding_id"], "rows": 3,
+                                "updated": "2026-12-01"}
+
+
+@respx.mock
+async def test_read_table_by_name_filters_and_pages(signed_in):
+    seen = {}
+
+    def detail(body):
+        seen.update(body["variables"])
+        return {"data": {"workspaceTable": {
+            "id": TABLE_ID, "name": "test_cases", "rowCount": 3,
+            "schema": {"columns": {"title": {}, "status": {}}},
+            "rows": [{"id": "r1", "data": {"title": "x" * 900, "status": "failed",
+                                           "finding_id": None}, "updatedAt": "t"}]}}}
+
+    respx.post(GQL).mock(side_effect=gql_router({"workspaceTable(": detail,
+                                                 "workspaceTables": TABLES}))
+    _, out = await call("read_table", table="Test_Cases", filters={"status": "failed"},
+                        columns=["title", "status"], limit=1)
+    assert seen["table"] == TABLE_ID and seen["filters"] == {"status": "failed"}
+    row = out["rows"][0]
+    assert row["status"] == "failed" and len(row["title"]) < 600 and "finding_id" not in row
+    assert out["total"] == 3 and out["next_offset"] == 1
+
+
+@respx.mock
+async def test_read_table_unknown_name_lists_tables(signed_in):
+    respx.post(GQL).mock(side_effect=gql_router({"workspaceTables": TABLES}))
+    res, text = await call("read_table", table="nope")
+    assert res.isError and "test_cases" in text
+
+
+@respx.mock
+async def test_list_models(signed_in):
+    respx.post(GQL).mock(side_effect=gql_router({"availableLlmModels": {"data": {
+        "availableLlmModels": [
+            {"id": 999, "name": "Smart Router (auto)", "isRouter": True, "isCustom": False},
+            {"id": 11, "name": "Claude Opus 5.5", "isRouter": False, "isCustom": False}]}}}))
+    _, out = await call("list_models")
+    assert out["models"] == [{"id": 999, "name": "Smart Router (auto)", "router": True},
+                             {"id": 11, "name": "Claude Opus 5.5"}]
+    assert json.loads(respx.calls[0].request.content)["variables"]["org"] == ORG

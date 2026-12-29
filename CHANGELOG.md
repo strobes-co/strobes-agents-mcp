@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0
+- **Workspace tables**: `list_tables` (columns + row counts; system `_` tables hidden unless
+  `include_system`) and `read_table` (by id or name, with row filters such as
+  `{"status": "failed"}` / `{"severity__in": [...]}`, column projection, paging and cell
+  truncation) — e.g. a workflow's live `test_cases` matrix.
+- **`list_models`**: LLM models the org can run agents on, id → name (Smart Router and
+  bring-your-own models flagged); `create_task`'s `input_data.llm_model` takes these ids.
+- Requires the Strobes backend to expose `workspaceTables`, `workspaceTable` and
+  `availableLlmModels` on the public GraphQL API.
+
 ## 1.2.0
 - **Workflow authoring**: `workflow_authoring_catalog`, `export_workflow_template` (outline, or
   the full spec saved to a local YAML/JSON file), `validate_workflow_spec`,

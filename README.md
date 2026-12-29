@@ -123,9 +123,9 @@ Other commands: `strobes-agents-mcp status` checks who you are and tests the con
 | Group | Tools |
 |---|---|
 | Session | `strobes_whoami`, `strobes_login`, `strobes_login_status`, `strobes_use_profile`, `strobes_logout` |
-| Agents & workspaces | `list_agents`, `list_workspaces`, `get_workspace`, `create_workspace`, `activate_workspace`, `archive_workspace` |
+| Agents & workspaces | `list_agents`, `list_models`, `list_workspaces`, `get_workspace`, `create_workspace`, `activate_workspace`, `archive_workspace` |
 | Tasks (agent work) | `create_task` (spin up, optionally wait), `wait_for_task`, `get_task`, `get_task_messages`, `list_tasks`, `cancel_task`, `retry_task` |
-| Outputs | `list_findings`, `list_assets`, `list_files`, `read_file`, `get_download_url`, `upload_file` |
+| Outputs | `list_findings`, `list_assets`, `list_tables`, `read_table`, `list_files`, `read_file`, `get_download_url`, `upload_file` |
 | Oversight | `list_approvals`, `get_credit_usage` |
 | Workflows | `list_workflow_templates`, `start_workflow`, `list_workflows`, `get_workflow`, `wait_for_workflow` (live monitor), `control_workflow` (pause / resume / cancel / restart / restart a phase / advance a manual gate) |
 | Workflow authoring | `workflow_authoring_catalog`, `export_workflow_template`, `validate_workflow_spec`, `save_workflow_template`, `attach_workflow`, `edit_workflow`, `set_phase_loop`, `detach_workflow`, `delete_workflow_template` |
