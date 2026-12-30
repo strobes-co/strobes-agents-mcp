@@ -104,6 +104,26 @@ query WorkspaceWorkflow($ws: UUID!, $wf: UUID) {
   }
 }"""
 
+TABLES = """
+query WorkspaceTables($ws: UUID!) {
+  workspaceTables(workspaceId: $ws) { id name description columns rowCount createdAt updatedAt }
+}"""
+
+TABLE = """
+query WorkspaceTable($ws: UUID!, $table: UUID!, $limit: Int, $offset: Int,
+                     $filters: GenericScalar) {
+  workspaceTable(workspaceId: $ws, tableId: $table, limit: $limit, offset: $offset,
+                 filters: $filters) {
+    id name description schema rowCount createdAt updatedAt
+    rows { id data createdAt updatedAt }
+  }
+}"""
+
+LLM_MODELS = """
+query AvailableLlmModels($org: UUID!) {
+  availableLlmModels(organizationId: $org) { id name isRouter isCustom }
+}"""
+
 AGENTS = """
 query AvailableAgents($org: UUID!) {
   availableAgents(organizationId: $org) { id name description role source capabilities }
